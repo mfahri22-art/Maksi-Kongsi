@@ -1,44 +1,49 @@
 <?php
+// maksi_kongsi/onboarding.php
 session_start();
 require_once 'includes/db.php';
 
-// Cek user sudah login
+// 1. Cek User Login
 if (!isset($_SESSION['user'])) {
     header('Location: login.php');
     exit;
 }
 
 $user_id = $_SESSION['user']['id'];
-$fullname = $_SESSION['user']['fullname'];
+$fullname = $_SESSION['user']['fullname'] ?? 'Peserta Magang';
 
-// Cek apakah user sudah pernah onboarding
-$stmt = $pdo->prepare("SELECT onboarding_completed FROM users WHERE id = ?");
-$stmt->execute([$user_id]);
-$user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-// Deteksi mode akses
-$is_tutorial_mode = isset($_GET['view']) && $_GET['view'] == 'tutorial';
-$is_returning_user = $user && $user['onboarding_completed'];
-
-// Hanya redirect ke dashboard jika:
-// 1. User sudah onboarding
-// 2. Bukan mode tutorial (akses dari menu)
-// 3. Bukan first-time login setelah register
-if ($is_returning_user && !$is_tutorial_mode) {
-    // Redirect hanya jika bukan dari menu Tutorial
-    if (!isset($_GET['view'])) {
-        header('Location: user_dashboard.php');
-        exit;
+// ---------------------------------------------------------
+// [LOGIKA UTAMA] PENYELESAIAN ONBOARDING
+// ---------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['complete_onboarding'])) {
+    try {
+        $stmt = $pdo->prepare("UPDATE users SET onboarding_completed = 1 WHERE id = ?");
+        
+        if ($stmt->execute([$user_id])) {
+            $_SESSION['user']['onboarding_completed'] = 1;
+            header("Location: user_dashboard.php");
+            exit;
+        } else {
+            $error_msg = "Gagal menyimpan status. Silakan coba lagi.";
+        }
+    } catch (Exception $e) {
+        $error_msg = "Terjadi kesalahan: " . $e->getMessage();
     }
 }
 
-// Handle mark as completed (hanya untuk first-time user)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['complete_onboarding'])) {
-    $stmt = $pdo->prepare("UPDATE users SET onboarding_completed = TRUE WHERE id = ?");
-    if ($stmt->execute([$user_id])) {
-        header('Location: user_dashboard.php');
-        exit;
-    }
+// 2. Cek Status Terbaru
+$stmt = $pdo->prepare("SELECT onboarding_completed FROM users WHERE id = ?");
+$stmt->execute([$user_id]);
+$current_db_status = $stmt->fetchColumn(); 
+
+// 3. Deteksi Mode
+$is_tutorial_mode = isset($_GET['view']) && $_GET['view'] == 'tutorial';
+$is_done = ($current_db_status == 1);
+
+// 4. Redirect jika bukan mode tutorial dan sudah selesai
+if ($is_done && !$is_tutorial_mode) {
+    header('Location: user_dashboard.php');
+    exit;
 }
 ?>
 <!DOCTYPE html>
@@ -46,725 +51,373 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['complete_onboarding']
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo $is_tutorial_mode ? 'Tutorial & Panduan' : 'Selamat Datang'; ?> - MaksiKongsi</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <title>Onboarding - MaksiKongsi</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/feather-icons"></script>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        :root {
+            --primary: #005A9C;
+            --primary-dark: #004080;
+            --secondary: #00B4D8;
+            --accent: #FFD700;
+            --text-dark: #1a1a1a;
+            --text-light: #666;
+            --bg-light: #f8f9fa;
         }
 
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-            background: linear-gradient(135deg, #005A9C 0%, #00B4D8 100%);
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 2rem 1rem;
-            position: relative;
+            padding: 1rem;
             overflow-x: hidden;
+            position: relative;
         }
 
-        /* Animated Background Particles */
-        .bg-particles {
-            position: absolute;
-            width: 100%;
-            height: 100%;
-            top: 0;
-            left: 0;
-            z-index: 0;
+        /* Particles Background */
+        .bg-particles { position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 0; pointer-events: none; }
+        .particle {
+            position: absolute; background: rgba(255, 255, 255, 0.1); border-radius: 50%;
+            animation: float 20s infinite linear;
+        }
+        .particle:nth-child(1) { width: 100px; height: 100px; top: 10%; left: 10%; animation-duration: 25s; }
+        .particle:nth-child(2) { width: 60px; height: 60px; top: 70%; left: 80%; animation-duration: 18s; }
+        .particle:nth-child(3) { width: 150px; height: 150px; top: 40%; left: 40%; animation-duration: 30s; }
+
+        @keyframes float {
+            0% { transform: translateY(0) rotate(0deg); opacity: 0.3; }
+            50% { transform: translateY(-50px) rotate(180deg); opacity: 0.6; }
+            100% { transform: translateY(0) rotate(360deg); opacity: 0.3; }
+        }
+
+        /* Main Card */
+        .onboarding-card {
+            position: relative; z-index: 10;
+            background: rgba(255, 255, 255, 0.98);
+            width: 100%; max-width: 900px;
+            border-radius: 24px;
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.3);
+            padding: 3rem;
+            animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
             overflow: hidden;
         }
 
-        .particle {
-            position: absolute;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 50%;
-            animation: float 15s infinite ease-in-out;
-        }
-
-        .particle:nth-child(1) { width: 80px; height: 80px; left: 10%; animation-delay: 0s; }
-        .particle:nth-child(2) { width: 60px; height: 60px; left: 30%; animation-delay: 2s; }
-        .particle:nth-child(3) { width: 100px; height: 100px; left: 50%; animation-delay: 4s; }
-        .particle:nth-child(4) { width: 70px; height: 70px; left: 70%; animation-delay: 6s; }
-        .particle:nth-child(5) { width: 90px; height: 90px; left: 85%; animation-delay: 8s; }
-
-        @keyframes float {
-            0%, 100% { transform: translateY(0) rotate(0deg); opacity: 0.3; }
-            50% { transform: translateY(-100px) rotate(180deg); opacity: 0.6; }
-        }
-
-        /* Main Container */
-        .onboarding-container {
-            position: relative;
-            z-index: 1;
-            width: 100%;
-            max-width: 900px;
-            background: rgba(255, 255, 255, 0.98);
-            border-radius: 24px;
-            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
-            padding: 3rem;
-            animation: fadeIn 0.6s ease;
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(30px); }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(40px); }
             to { opacity: 1; transform: translateY(0); }
         }
 
-        /* Back Button for Tutorial Mode */
-        .back-button {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            color: #005A9C;
-            text-decoration: none;
-            font-weight: 600;
-            margin-bottom: 1.5rem;
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            transition: all 0.3s ease;
-        }
-
-        .back-button:hover {
-            background: rgba(0, 90, 156, 0.1);
-            transform: translateX(-3px);
-        }
-
-        /* Header */
-        .onboarding-header {
-            text-align: center;
-            margin-bottom: 2.5rem;
-        }
-
-        .onboarding-header h1 {
-            font-size: 2.5rem;
-            font-weight: 700;
-            color: #005A9C;
-            margin-bottom: 0.5rem;
-        }
-
-        .onboarding-header p {
-            font-size: 1.1rem;
-            color: #666;
-        }
-
+        /* Header Section */
+        .header-section { text-align: center; margin-bottom: 2rem; }
         .tutorial-badge {
-            display: inline-block;
-            background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
-            color: #333;
-            padding: 0.4rem 1rem;
-            border-radius: 20px;
-            font-size: 0.9rem;
-            font-weight: 600;
-            margin-bottom: 1rem;
+            display: inline-flex; align-items: center; gap: 8px;
+            background: #fff3cd; color: #856404; padding: 6px 16px;
+            border-radius: 30px; font-size: 0.85rem; font-weight: 700; margin-bottom: 1rem;
+            border: 1px solid #ffeeba;
         }
+        .back-link {
+            position: absolute; top: 2rem; left: 2rem;
+            color: var(--text-light); text-decoration: none;
+            font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 5px;
+            transition: 0.3s;
+        }
+        .back-link:hover { color: var(--primary); transform: translateX(-3px); }
 
         /* Progress Bar */
-        .progress-bar {
-            display: flex;
-            justify-content: center;
-            gap: 1rem;
-            margin-bottom: 3rem;
+        .progress-container {
+            display: flex; justify-content: center; gap: 12px; margin-bottom: 3rem;
         }
-
         .progress-dot {
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #ddd;
-            transition: all 0.3s ease;
-            cursor: pointer;
+            width: 12px; height: 12px; border-radius: 50%; background: #e0e0e0;
+            cursor: pointer; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
-
         .progress-dot.active {
-            background: #005A9C;
-            transform: scale(1.3);
-            box-shadow: 0 0 10px rgba(0, 90, 156, 0.5);
+            background: var(--primary); transform: scale(1.4); box-shadow: 0 0 15px rgba(0, 90, 156, 0.4);
         }
 
-        /* Step Content */
-        .step-content {
-            display: none;
-            animation: slideIn 0.4s ease;
-        }
-
-        .step-content.active {
-            display: block;
-        }
-
-        @keyframes slideIn {
+        /* Content Steps */
+        .step-content { display: none; animation: fadeIn 0.5s ease; }
+        .step-content.active { display: block; }
+        
+        @keyframes fadeIn {
             from { opacity: 0; transform: translateX(20px); }
             to { opacity: 1; transform: translateX(0); }
         }
 
-        /* Feature Cards */
+        h1 { font-size: 2.2rem; color: var(--primary); margin-bottom: 0.5rem; font-weight: 800; letter-spacing: -0.5px; }
+        p { font-size: 1.1rem; color: var(--text-light); line-height: 1.6; max-width: 600px; margin: 0 auto 2rem; }
+
+        /* Step 1: Welcome Features */
         .feature-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin: 2rem 0;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem;
+            text-align: left;
         }
+        .feature-box {
+            background: #fff; border: 1px solid #eee; padding: 1.5rem; border-radius: 16px;
+            transition: 0.3s; box-shadow: 0 4px 20px rgba(0,0,0,0.03);
+        }
+        .feature-box:hover { transform: translateY(-5px); border-color: var(--primary); box-shadow: 0 10px 30px rgba(0, 90, 156, 0.1); }
+        .f-icon { width: 50px; height: 50px; background: #e3f2fd; color: var(--primary); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 1rem; }
+        .feature-box h3 { font-size: 1.1rem; margin-bottom: 0.5rem; color: var(--text-dark); }
+        .feature-box p { font-size: 0.9rem; margin: 0; max-width: 100%; }
 
-        .feature-card {
-            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-            padding: 2rem;
-            border-radius: 16px;
-            text-align: center;
-            transition: all 0.3s ease;
-            border: 2px solid transparent;
+        /* Step 2: Alur Magang (Image) */
+        .alur-wrapper {
+            background: #f8f9fa; padding: 10px; border-radius: 16px; border: 1px solid #eee;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.02); margin-bottom: 1rem;
         }
+        .alur-img {
+            width: 100%; height: auto; border-radius: 12px; display: block;
+            cursor: zoom-in; transition: transform 0.4s ease;
+        }
+        .alur-img:hover { transform: scale(1.02); }
 
-        .feature-card:hover {
-            transform: translateY(-5px);
-            border-color: #005A9C;
-            box-shadow: 0 10px 25px rgba(0, 90, 156, 0.2);
+        /* Step 3: Tips & Help */
+        .tips-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; text-align: left; }
+        .tip-list { list-style: none; }
+        .tip-list li {
+            display: flex; gap: 15px; margin-bottom: 1.5rem; align-items: flex-start;
         }
-
-        .feature-icon {
-            font-size: 3rem;
-            margin-bottom: 1rem;
+        .tip-icon-small {
+            width: 32px; height: 32px; background: #fff3cd; color: #856404; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 0.9rem;
         }
-
-        .feature-card h3 {
-            color: #005A9C;
-            font-size: 1.3rem;
-            margin-bottom: 0.5rem;
+        .tip-content strong { display: block; color: var(--primary); font-size: 1rem; margin-bottom: 2px; }
+        .tip-content span { font-size: 0.9rem; color: #666; }
+        
+        .contact-card {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+            color: white; padding: 2rem; border-radius: 16px; text-align: center;
+            display: flex; flex-direction: column; justify-content: center;
         }
-
-        .feature-card p {
-            color: #666;
-            font-size: 0.95rem;
-            line-height: 1.5;
-        }
-
-        /* Timeline Preview */
-        .timeline-preview {
-            background: #f8f9fa;
-            padding: 2rem;
-            border-radius: 16px;
-            margin: 2rem 0;
-        }
-
-        .timeline-item {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            padding: 1rem 0;
-            border-bottom: 1px solid #dee2e6;
-        }
-
-        .timeline-item:last-child {
-            border-bottom: none;
-        }
-
-        .timeline-number {
-            width: 36px;
-            height: 36px;
-            background: #005A9C;
-            color: white;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 600;
-            flex-shrink: 0;
-        }
-
-        .timeline-text {
-            flex: 1;
-        }
-
-        .timeline-text h4 {
-            color: #333;
-            font-size: 1rem;
-            margin-bottom: 0.2rem;
-        }
-
-        .timeline-text p {
-            color: #666;
-            font-size: 0.85rem;
-        }
-
-        /* Video Container */
-        .video-container {
-            background: #000;
-            border-radius: 16px;
-            overflow: hidden;
-            margin: 2rem 0;
-            aspect-ratio: 16/9;
-        }
-
-        .video-placeholder {
-            width: 100%;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-direction: column;
-            color: white;
-            font-size: 1.2rem;
-            padding: 2rem;
-            text-align: center;
-        }
-
-        /* Tips List */
-        .tips-list {
-            background: #f8f9fa;
-            padding: 2rem;
-            border-radius: 16px;
-            margin: 2rem 0;
-        }
-
-        .tip-item {
-            display: flex;
-            align-items: flex-start;
-            gap: 1rem;
-            padding: 1rem 0;
-            border-bottom: 1px solid #dee2e6;
-        }
-
-        .tip-item:last-child {
-            border-bottom: none;
-        }
-
-        .tip-icon {
-            font-size: 1.5rem;
-            flex-shrink: 0;
-        }
-
-        .tip-text {
-            flex: 1;
-        }
-
-        .tip-text strong {
-            color: #005A9C;
-            display: block;
-            margin-bottom: 0.3rem;
-        }
-
-        .tip-text p {
-            color: #666;
-            font-size: 0.9rem;
-            line-height: 1.5;
-        }
-
-        /* Contact Box */
-        .contact-box {
-            background: linear-gradient(135deg, #005A9C 0%, #00B4D8 100%);
-            color: white;
-            padding: 2rem;
-            border-radius: 16px;
-            margin-top: 2rem;
-            text-align: center;
-        }
-
-        .contact-box h3 {
-            margin-bottom: 1rem;
-        }
-
-        .contact-box p {
-            font-size: 1.1rem;
-            margin: 0.5rem 0;
-        }
+        .contact-card h3 { color: white; margin-bottom: 1rem; font-size: 1.4rem; }
+        .contact-card p { color: rgba(255,255,255,0.9); margin: 0.5rem 0; font-size: 1rem; }
 
         /* Navigation Buttons */
-        .nav-buttons {
-            display: flex;
-            justify-content: space-between;
-            gap: 1rem;
-            margin-top: 2.5rem;
-            flex-wrap: wrap;
+        .nav-footer {
+            display: flex; justify-content: space-between; align-items: center; margin-top: 3rem;
+            padding-top: 2rem; border-top: 1px solid #eee;
         }
-
         .btn {
-            padding: 1rem 2.5rem;
-            border: none;
-            border-radius: 12px;
-            font-size: 1.1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            text-decoration: none;
-            display: inline-block;
-            text-align: center;
+            padding: 12px 30px; border-radius: 12px; font-weight: 600; font-size: 1rem;
+            border: none; cursor: pointer; transition: all 0.3s ease; display: inline-flex; align-items: center; gap: 8px;
         }
-
+        .btn-secondary { background: #f1f3f5; color: var(--text-dark); }
+        .btn-secondary:hover { background: #e9ecef; color: #000; }
         .btn-primary {
-            background: linear-gradient(135deg, #005A9C 0%, #00B4D8 100%);
-            color: white;
-            flex: 1;
+            background: var(--primary); color: white; box-shadow: 0 8px 20px rgba(0, 90, 156, 0.3);
         }
-
         .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(0, 90, 156, 0.3);
-        }
-
-        .btn-secondary {
-            background: #e9ecef;
-            color: #333;
-        }
-
-        .btn-secondary:hover {
-            background: #dee2e6;
-        }
-
-        .btn:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
+            background: var(--primary-dark); transform: translateY(-2px); box-shadow: 0 12px 25px rgba(0, 90, 156, 0.4);
         }
 
         /* Responsive */
         @media (max-width: 768px) {
-            .onboarding-container {
-                padding: 2rem 1.5rem;
-            }
-
-            .onboarding-header h1 {
-                font-size: 2rem;
-            }
-
-            .feature-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .nav-buttons {
-                flex-direction: column;
-            }
-
-            .btn {
-                width: 100%;
-            }
+            .onboarding-card { padding: 2rem; border-radius: 0; height: 100vh; display: flex; flex-direction: column; }
+            .tips-grid { grid-template-columns: 1fr; }
+            .feature-grid { grid-template-columns: 1fr; }
+            .nav-footer { margin-top: auto; }
+            .back-link { display: none; } /* Hemat ruang di mobile */
         }
     </style>
 </head>
 <body>
+
     <div class="bg-particles">
         <div class="particle"></div>
         <div class="particle"></div>
         <div class="particle"></div>
-        <div class="particle"></div>
-        <div class="particle"></div>
     </div>
 
-    <div class="onboarding-container">
+    <div class="onboarding-card">
+        
         <?php if ($is_tutorial_mode): ?>
-            <a href="user_dashboard.php" class="back-button">
-                ← Kembali ke Dashboard
+            <a href="user_dashboard.php" class="back-link">
+                <i data-feather="arrow-left" style="width:16px;"></i> Dashboard
             </a>
-            <div class="onboarding-header">
-                <span class="tutorial-badge">📖 MODE TUTORIAL</span>
-                <h1>Panduan Lengkap MaksiKongsi</h1>
-                <p>Pelajari cara menggunakan sistem magang BRPL KKP</p>
-            </div>
-        <?php else: ?>
-            <div class="onboarding-header">
-                <h1>🎉 Selamat Datang di MaksiKongsi!</h1>
-                <p>Sistem manajemen magang modern BRPL KKP</p>
-            </div>
         <?php endif; ?>
 
-        <div class="progress-bar">
+        <div class="progress-container">
             <div class="progress-dot active" data-step="0"></div>
             <div class="progress-dot" data-step="1"></div>
             <div class="progress-dot" data-step="2"></div>
-            <div class="progress-dot" data-step="3"></div>
         </div>
 
-        <!-- STEP 0: Welcome -->
-        <div class="step-content active" id="step-0">
-            <h2 style="text-align: center; color: #005A9C; margin-bottom: 1.5rem;">
-                👋 Halo, <?php echo htmlspecialchars($fullname); ?>!
-            </h2>
-            <p style="text-align: center; font-size: 1.1rem; color: #666; margin-bottom: 2rem;">
-                <?php if ($is_tutorial_mode): ?>
-                    Berikut adalah fitur-fitur utama yang bisa Anda gunakan:
-                <?php else: ?>
-                    Terima kasih telah mendaftar! Mari kita kenali fitur-fitur MaksiKongsi:
-                <?php endif; ?>
-            </p>
+        <?php if(!empty($error_msg)): ?>
+            <div style="background:#ffebee; color:#c62828; padding:10px; border-radius:8px; text-align:center; margin-bottom:15px; font-weight:600;">
+                <?php echo $error_msg; ?>
+            </div>
+        <?php endif; ?>
+
+        <div class="step-content active" id="step-0" style="text-align: center;">
+            <?php if($is_tutorial_mode): ?>
+                <div class="tutorial-badge">📖 MODE TUTORIAL</div>
+            <?php endif; ?>
+            
+            <h1>Halo, <?php echo htmlspecialchars($fullname); ?>! 👋</h1>
+            <p>Selamat datang di <strong>MaksiKongsi</strong>. Sistem manajemen magang terpadu BRPL KKP. Berikut fitur utama yang akan membantu Anda:</p>
 
             <div class="feature-grid">
-                <div class="feature-card">
-                    <div class="feature-icon">📤</div>
-                    <h3>Upload Mudah</h3>
-                    <p>Upload dokumen magang dengan drag & drop. Support PDF, DOCX, JPG, dan lainnya.</p>
+                <div class="feature-box">
+                    <div class="f-icon"><i data-feather="upload-cloud"></i></div>
+                    <h3>Upload Dokumen</h3>
+                    <p>Unggah proposal, logbook harian, dan laporan akhir dengan mudah via sistem drag & drop.</p>
                 </div>
-                <div class="feature-card">
-                    <div class="feature-icon">🔔</div>
-                    <h3>Notifikasi Real-time</h3>
-                    <p>Dapatkan notifikasi instan saat dokumen Anda direview atau disetujui admin.</p>
+                <div class="feature-box">
+                    <div class="f-icon"><i data-feather="activity"></i></div>
+                    <h3>Tracking Progress</h3>
+                    <p>Pantau status persetujuan dari admin secara real-time di dashboard Anda.</p>
                 </div>
-                <div class="feature-card">
-                    <div class="feature-icon">👨‍🏫</div>
-                    <h3>Mentor Support</h3>
-                    <p>Komunikasi langsung dengan mentor melalui sistem chat dan feedback.</p>
+                <div class="feature-box">
+                    <div class="f-icon"><i data-feather="message-square"></i></div>
+                    <h3>Feedback Mentor</h3>
+                    <p>Dapatkan revisi dan masukan langsung dari mentor pembimbing secara digital.</p>
                 </div>
             </div>
         </div>
 
-        <!-- STEP 1: Timeline Preview -->
-        <div class="step-content" id="step-1">
-            <h2 style="text-align: center; color: #005A9C; margin-bottom: 1rem;">
-                🗓️ Timeline Magang Anda
-            </h2>
-            <p style="text-align: center; font-size: 1.05rem; color: #666; margin-bottom: 2rem;">
-                Berikut adalah 9 tahapan yang akan Anda lalui:
-            </p>
+        <div class="step-content" id="step-1" style="text-align: center;">
+            <h1>🗺️ Alur Proses Magang</h1>
+            <p>Pahami tahapan magang dari awal hingga akhir. Klik gambar untuk melihat lebih jelas.</p>
 
-            <div class="timeline-preview">
-                <div class="timeline-item">
-                    <div class="timeline-number">0</div>
-                    <div class="timeline-text">
-                        <h4>Pembekalan & Orientasi</h4>
-                        <p>Upload bukti kehadiran sesi pembekalan</p>
-                    </div>
+            <div class="alur-wrapper">
+                <img src="assets/img/alur_magang.jpg" alt="Diagram Alur Magang" class="alur-img" onerror="this.src='https://placehold.co/800x400/e3f2fd/005A9C?text=Gambar+Alur+Magang+Belum+Diupload';">
+            </div>
+
+            <div style="font-size: 0.9rem; background: #e8f5e9; color: #2e7d32; padding: 10px; border-radius: 8px; display: inline-block; margin-top: 10px;">
+                <i data-feather="check-circle" style="width:14px; vertical-align:middle"></i> <strong>Penting:</strong> Jangan lupa upload Logbook H+2 kegiatan.
+            </div>
+        </div>
+
+        <div class="step-content" id="step-2" style="text-align: center;">
+            <h1>💡 Tips Sukses Magang</h1>
+            <p>Ikuti panduan singkat ini agar kegiatan magang Anda berjalan lancar tanpa hambatan administrasi.</p>
+
+            <div class="tips-grid">
+                <div class="tips-left">
+                    <ul class="tip-list">
+                        <li>
+                            <div class="tip-icon-small"><i data-feather="file-text"></i></div>
+                            <div class="tip-content">
+                                <strong>Format PDF</strong>
+                                <span>Semua dokumen wajib format PDF (Max 5MB).</span>
+                            </div>
+                        </li>
+                        <li>
+                            <div class="tip-icon-small"><i data-feather="clock"></i></div>
+                            <div class="tip-content">
+                                <strong>Disiplin Waktu</strong>
+                                <span>Isi logbook harian secara rutin, jangan ditumpuk.</span>
+                            </div>
+                        </li>
+                        <li>
+                            <div class="tip-icon-small"><i data-feather="user-check"></i></div>
+                            <div class="tip-content">
+                                <strong>Komunikasi</strong>
+                                <span>Rutin cek notifikasi dashboard untuk info dari Admin.</span>
+                            </div>
+                        </li>
+                    </ul>
                 </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">1</div>
-                    <div class="timeline-text">
-                        <h4>Pengajuan Aplikasi</h4>
-                        <p>Upload surat pengajuan dan proposal magang</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">2</div>
-                    <div class="timeline-text">
-                        <h4>Penerbitan Persetujuan</h4>
-                        <p>Admin menerbitkan surat persetujuan</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">3</div>
-                    <div class="timeline-text">
-                        <h4>Pembekalan</h4>
-                        <p>Ikuti sesi pembekalan dari BRPL</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">4</div>
-                    <div class="timeline-text">
-                        <h4>Penerbitan Surat Jalan</h4>
-                        <p>Untuk peserta Pulau Kongsi (otomatis skip untuk kantor BRPL)</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">5</div>
-                    <div class="timeline-text">
-                        <h4>Pelaksanaan Magang</h4>
-                        <p>Upload logbook dan dokumentasi kegiatan</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">6</div>
-                    <div class="timeline-text">
-                        <h4>Seminar Hasil</h4>
-                        <p>Presentasi hasil magang</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">7</div>
-                    <div class="timeline-text">
-                        <h4>Dokumen Akhir</h4>
-                        <p>Upload laporan akhir dan video testimoni</p>
-                    </div>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-number">8</div>
-                    <div class="timeline-text">
-                        <h4>Selesai & Sertifikat</h4>
-                        <p>Terima sertifikat penyelesaian magang</p>
+                
+                <div class="contact-card">
+                    <h3>📞 Butuh Bantuan?</h3>
+                    <p>Hubungi Admin jika ada kendala:</p>
+                    <p style="font-weight: bold; font-size: 1.2rem;">+62 812-3456-7890</p>
+                    <p style="opacity: 0.8; font-size: 0.9rem;">magang@brpl.kkp.go.id</p>
+                    <div style="margin-top: 15px; font-size: 0.85rem; background: rgba(255,255,255,0.2); padding: 5px 10px; border-radius: 20px; display: inline-block; align-self: center;">
+                        Senin - Jumat (08:00 - 16:00)
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- STEP 2: Tutorial Video -->
-        <div class="step-content" id="step-2">
-            <h2 style="text-align: center; color: #005A9C; margin-bottom: 1rem;">
-                🎥 Tutorial Singkat
-            </h2>
-            <p style="text-align: center; font-size: 1.05rem; color: #666; margin-bottom: 2rem;">
-                Tonton video 3 menit ini untuk memahami cara menggunakan sistem:
-            </p>
-
-            <div class="video-container">
-                <div class="video-placeholder">
-                    <div style="font-size: 4rem; margin-bottom: 1rem;">📹</div>
-                    <div>Video Tutorial (Coming Soon)</div>
-                    <small style="opacity: 0.7; margin-top: 0.5rem; display: block;">
-                        Admin akan menambahkan video tutorial di sini
-                    </small>
-                </div>
-            </div>
-
-            <p style="text-align: center; color: #666; margin-top: 1rem;">
-                <em>💡 Tip: Bookmark halaman ini untuk akses cepat ke tutorial!</em>
-            </p>
-        </div>
-
-        <!-- STEP 3: Tips & Start -->
-        <div class="step-content" id="step-3">
-            <h2 style="text-align: center; color: #005A9C; margin-bottom: 1rem;">
-                💡 Tips Sukses Magang
-            </h2>
-            <p style="text-align: center; font-size: 1.05rem; color: #666; margin-bottom: 2rem;">
-                Ikuti tips berikut agar magang Anda lancar:
-            </p>
-
-            <div class="tips-list">
-                <div class="tip-item">
-                    <div class="tip-icon">📄</div>
-                    <div class="tip-text">
-                        <strong>Siapkan Dokumen dalam Format PDF</strong>
-                        <p>Semua dokumen wajib di-upload dalam format PDF untuk kemudahan review.</p>
-                    </div>
-                </div>
-                <div class="tip-item">
-                    <div class="tip-icon">⏰</div>
-                    <div class="tip-text">
-                        <strong>Upload H+2 Setelah Kegiatan</strong>
-                        <p>Jangan tunda upload logbook. Paling lambat 2 hari setelah kegiatan.</p>
-                    </div>
-                </div>
-                <div class="tip-item">
-                    <div class="tip-icon">🔍</div>
-                    <div class="tip-text">
-                        <strong>Cek Dashboard Setiap Hari</strong>
-                        <p>Admin akan memberikan feedback. Pastikan Anda cek notifikasi secara rutin.</p>
-                    </div>
-                </div>
-                <div class="tip-item">
-                    <div class="tip-icon">☁️</div>
-                    <div class="tip-text">
-                        <strong>Backup ke Google Drive</strong>
-                        <p>Selalu backup dokumen penting Anda ke cloud storage.</p>
-                    </div>
-                </div>
-                <div class="tip-item">
-                    <div class="tip-icon">💬</div>
-                    <div class="tip-text">
-                        <strong>Gabung WhatsApp Group</strong>
-                        <p>Join grup WhatsApp untuk info terkini dan diskusi dengan sesama peserta.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="contact-box">
-                <h3>📞 Butuh Bantuan?</h3>
-                <p><strong>Telepon:</strong> +62 812-3456-7890</p>
-                <p><strong>Email:</strong> magang@brpl.kkp.go.id</p>
-                <p style="margin-top: 1rem; font-size: 0.95rem;">
-                    <em>Tim admin siap membantu Senin-Jumat (08:00-16:00 WIB)</em>
-                </p>
-            </div>
-        </div>
-
-        <!-- Navigation -->
-        <div class="nav-buttons">
-            <button type="button" class="btn btn-secondary" id="prevBtn" onclick="changeStep(-1)" style="display: none;">
-                ← Sebelumnya
+        <div class="nav-footer">
+            <button type="button" class="btn btn-secondary" id="prevBtn" onclick="changeStep(-1)" style="visibility: hidden;">
+                <i data-feather="arrow-left"></i> Kembali
             </button>
+
+            <div style="flex-grow: 1;"></div> <button type="button" class="btn btn-primary" id="nextBtn" onclick="changeStep(1)">
+                Lanjut <i data-feather="arrow-right"></i>
+            </button>
+
+            <form method="post" id="finishForm" style="display: none;">
+                <input type="hidden" name="complete_onboarding" value="1">
+                <button type="submit" class="btn btn-primary">
+                    <?php echo $is_tutorial_mode ? 'Selesai Tutorial' : '🚀 Mulai Magang'; ?>
+                </button>
+            </form>
             
-            <?php if ($is_tutorial_mode): ?>
-                <!-- Mode Tutorial: Hanya tombol Lanjut dan Selesai -->
-                <button type="button" class="btn btn-primary" id="nextBtn" onclick="changeStep(1)">
-                    Lanjut →
-                </button>
-                <a href="user_dashboard.php" class="btn btn-primary" id="finishBtn" style="display: none;">
-                    ✓ Selesai Lihat Tutorial
-                </a>
-            <?php else: ?>
-                <!-- Mode Onboarding: Tombol normal untuk user baru -->
-                <button type="button" class="btn btn-primary" id="nextBtn" onclick="changeStep(1)">
-                    Lanjut →
-                </button>
-                <form method="post" style="display: none; flex: 1;" id="completeForm">
-                    <input type="hidden" name="complete_onboarding" value="1">
-                    <button type="submit" class="btn btn-primary" style="width: 100%;">
-                        🚀 Mulai Magang Sekarang
-                    </button>
-                </form>
+            <?php if($is_tutorial_mode): ?>
+                 <a href="user_dashboard.php" class="btn btn-primary" id="finishLink" style="display:none; text-decoration:none;">Selesai Tutorial</a>
             <?php endif; ?>
         </div>
+
     </div>
 
     <script>
+        feather.replace();
+        
         let currentStep = 0;
-        const totalSteps = 4;
-        const isTutorialMode = <?php echo $is_tutorial_mode ? 'true' : 'false'; ?>;
+        const totalSteps = 3; // 0, 1, 2
+        const isTutorial = <?php echo $is_tutorial_mode ? 'true' : 'false'; ?>;
 
-        function changeStep(direction) {
-            // Hide current step
+        function changeStep(dir) {
+            // Hide current
             document.getElementById('step-' + currentStep).classList.remove('active');
             document.querySelector(`.progress-dot[data-step="${currentStep}"]`).classList.remove('active');
-
-            // Calculate new step
-            currentStep += direction;
-            currentStep = Math.max(0, Math.min(currentStep, totalSteps - 1));
-
-            // Show new step
+            
+            currentStep += dir;
+            
+            // Show next
             document.getElementById('step-' + currentStep).classList.add('active');
             document.querySelector(`.progress-dot[data-step="${currentStep}"]`).classList.add('active');
-
-            // Update buttons
-            updateButtons();
+            
+            updateNav();
         }
 
-        function updateButtons() {
+        function updateNav() {
             const prevBtn = document.getElementById('prevBtn');
             const nextBtn = document.getElementById('nextBtn');
-            const completeForm = document.getElementById('completeForm');
-            const finishBtn = document.getElementById('finishBtn');
+            const finishForm = document.getElementById('finishForm');
+            const finishLink = document.getElementById('finishLink');
 
-            // Show/hide prev button
-            prevBtn.style.display = currentStep === 0 ? 'none' : 'block';
+            // Prev Button visibility
+            prevBtn.style.visibility = currentStep === 0 ? 'hidden' : 'visible';
 
-            // Show/hide next vs complete button
+            // Next vs Finish
             if (currentStep === totalSteps - 1) {
                 nextBtn.style.display = 'none';
-                
-                if (isTutorialMode) {
-                    // Mode tutorial: tampilkan tombol Selesai
-                    if (finishBtn) finishBtn.style.display = 'block';
+                if(isTutorial) {
+                     if(finishLink) finishLink.style.display = 'inline-flex';
                 } else {
-                    // Mode onboarding: tampilkan form complete
-                    if (completeForm) completeForm.style.display = 'block';
+                     finishForm.style.display = 'block';
                 }
             } else {
-                nextBtn.style.display = 'block';
-                if (completeForm) completeForm.style.display = 'none';
-                if (finishBtn) finishBtn.style.display = 'none';
+                nextBtn.style.display = 'inline-flex';
+                finishForm.style.display = 'none';
+                if(finishLink) finishLink.style.display = 'none';
             }
         }
-
-        // Keyboard navigation
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'ArrowRight' && currentStep < totalSteps - 1) {
-                changeStep(1);
-            } else if (e.key === 'ArrowLeft' && currentStep > 0) {
-                changeStep(-1);
-            }
-        });
-
-        // Progress dot click navigation
+        
+        // Navigasi dot klik
         document.querySelectorAll('.progress-dot').forEach(dot => {
             dot.addEventListener('click', function() {
-                const targetStep = parseInt(this.dataset.step);
-                if (targetStep !== currentStep) {
-                    document.getElementById('step-' + currentStep).classList.remove('active');
-                    document.querySelector(`.progress-dot[data-step="${currentStep}"]`).classList.remove('active');
-                    
-                    currentStep = targetStep;
-                    
-                    document.getElementById('step-' + currentStep).classList.add('active');
-                    this.classList.add('active');
-                    
-                    updateButtons();
-                }
+                const target = parseInt(this.dataset.step);
+                // Animasi ganti step manual
+                document.getElementById('step-' + currentStep).classList.remove('active');
+                document.querySelector(`.progress-dot[data-step="${currentStep}"]`).classList.remove('active');
+                
+                currentStep = target;
+                
+                document.getElementById('step-' + currentStep).classList.add('active');
+                this.classList.add('active');
+                updateNav();
             });
         });
     </script>

@@ -1,0 +1,50 @@
+# .htaccess untuk MaksiKongsi - Upload Limit 1GB
+# Letakkan file ini di folder root: /maksi_kongsi/.htaccess
+
+# ====================================================
+# UPLOAD FILE SIZE CONFIGURATION - 1GB LIMIT
+# ====================================================
+
+# Maximum upload file size: 1GB (1024MB)
+php_value upload_max_filesize 1024M
+
+# Maximum POST data size: 1GB + overhead
+php_value post_max_size 1100M
+
+# Maximum execution time: 5 minutes (untuk upload file besar)
+php_value max_execution_time 300
+
+# Maximum input time: 5 minutes
+php_value max_input_time 300
+
+# Memory limit: 512MB (cukup untuk handle file processing)
+php_value memory_limit 512M
+
+# ====================================================
+# SECURITY SETTINGS
+# ====================================================
+
+# Disable directory browsing
+Options -Indexes
+
+# Protect sensitive files
+<FilesMatch "^(\.htaccess|\.htpasswd|php\.ini|\.env)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# ====================================================
+# ERROR HANDLING
+# ====================================================
+
+# Custom error pages (optional)
+# ErrorDocument 404 /maksi_kongsi/404.php
+# ErrorDocument 500 /maksi_kongsi/500.php
+
+# ====================================================
+# NOTES
+# ====================================================
+# Jika .htaccess tidak bekerja, kemungkinan:
+# 1. AllowOverride tidak diaktifkan di Apache config
+# 2. Perlu restart Apache setelah perubahan
+# 3. Gunakan php.ini sebagai alternatif
